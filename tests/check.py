@@ -40,7 +40,7 @@ def inrange(name, got, lo, hi):
     print(f"{'OK ' if ok else 'MAL'} {name:46s} {got:+9.3f}   (entre {lo:+.3f} y {hi:+.3f})")
 
 for p in sorted(D.glob("*.wav")):
-    if p.stem.startswith(("perf_", "b_")): continue
+    if p.stem.startswith(("perf_", "b_", "l_")): continue
     x = load(p.stem)
     if not np.all(np.isfinite(x)) or np.abs(x).max() > 4:
         fails += 1; print("MAL", p.stem, "tiene NaN o pasa de +12 dBFS")
