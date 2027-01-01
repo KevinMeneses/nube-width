@@ -2,7 +2,7 @@ desc:Nube Width - ancho estereo M/S compatible con mono (side sintetico, graves 
 //tags: stereo width imager widener mid-side mono correlation utility
 //author: Kev Meneses + Claude (Claude Code)
 //license: GPL-3.0-or-later
-//version: 1.0.0
+//version: 1.1.0
 
 slider1:100<0,300,1>-Ancho (%) (100 = igual)
 slider2:0<0,100,1>-Side sintetico (%)
@@ -18,7 +18,15 @@ slider11:-40<-70,0,0.1>-Umbral de voz (dB)
 slider12:0<0,600,0.01>-Activo desde (s) (antes no hace nada)
 slider13:0<-12,12,0.1>-Salida (dB)
 slider14:0<0,2,1{Normal,Mono (L+R),Solo lados (S)}>-Escuchar
-slider15:0<0,21,1{-,Nube baja - Rhodes (cadena completa),Nube baja - Hook (voz),Pads / acordes anchos,Melodia / lead ancho,Coros y dobles,Voz principal (centrada),808 / bajo (todo mono),Bajo con armonicos anchos,Hi-hats / percusion,Clap / snare,Guitarra / stab (dancehall),Organo (dancehall),Pluck / kalimba,Silbido / flauta,Reverb o delay (retorno),Instrumental: hueco para la voz,Instrumental: hueco solo con voz (3/4),Master: un poco mas ancho,Master: mas angosto,Todo mono,Por defecto}>-Cargar preset
+slider15:0<0,24,1{-,Nube baja - Rhodes (cadena completa),Nube baja - Hook (voz),Pads / acordes anchos,Melodia / lead ancho,Coros y dobles,Voz principal (centrada),808 / bajo (todo mono),Bajo con armonicos anchos,Hi-hats / percusion,Clap / snare,Guitarra / stab (dancehall),Organo (dancehall),Pluck / kalimba,Silbido / flauta,Reverb o delay (retorno),Instrumental: hueco para la voz,Instrumental: hueco solo con voz (3/4),Master: un poco mas ancho,Master: mas angosto,Todo mono,Por defecto,Master: agudos mas anchos (bandas),Instrumental: medios abiertos (bandas),Pad / synth: aire muy ancho (bandas)}>-Cargar preset
+slider16:0<0,1,1{Apagado,Encendido}>-Ancho por bandas
+slider17:100<0,300,1>-Banda 1 (graves): ancho (%)
+slider18:100<0,300,1>-Banda 2 (medios graves): ancho (%)
+slider19:100<0,300,1>-Banda 3 (medios agudos): ancho (%)
+slider20:100<0,300,1>-Banda 4 (agudos): ancho (%)
+slider21:200<40,16000,1:log=800>-Corte 1-2 (Hz)
+slider22:1500<40,16000,1:log=800>-Corte 2-3 (Hz)
+slider23:6000<40,16000,1:log=800>-Corte 3-4 (Hz)
 
 in_pin:Entrada L
 in_pin:Entrada R
@@ -34,6 +42,7 @@ gfx_ext_retina = 1;
 
 BUFN = 16384; buf = 0;                  // anillo del centro (side sintetico)
 cMono = 16400; stMono = 16410;          // graves en mono: coeficientes SVF [g, k, a1, a2, a3] y estados (4)
+bdT = 16420; bdV = 16430; bdC = 16440; bdS = 16480; bdU = 16500; bdI = 16530;  // ancho por bandas: destino, actual, coeficientes, estados, copia de la interfaz
 SPN = 4096; spM = 17000; spS = 21200;   // anillos para el espectro (centro y lados de salida)
 fftb = 25400; magM = 27600; magS = 28700;
 GN = 4096; gonL = 30000; gonR = 34200;  // goniometro
@@ -51,14 +60,7 @@ function dlin(n, a, b) ( a + (b - a) * n );
 
 function sset(i, v)
 (
-  i == 1 ? ( slider1 = v; slider_automate(slider1); ) : i == 2 ? ( slider2 = v; slider_automate(slider2); ) :
-  i == 3 ? ( slider3 = v; slider_automate(slider3); ) : i == 4 ? ( slider4 = v; slider_automate(slider4); ) :
-  i == 5 ? ( slider5 = v; slider_automate(slider5); ) : i == 6 ? ( slider6 = v; slider_automate(slider6); ) :
-  i == 7 ? ( slider7 = v; slider_automate(slider7); ) : i == 8 ? ( slider8 = v; slider_automate(slider8); ) :
-  i == 9 ? ( slider9 = v; slider_automate(slider9); ) : i == 10 ? ( slider10 = v; slider_automate(slider10); ) :
-  i == 11 ? ( slider11 = v; slider_automate(slider11); ) : i == 12 ? ( slider12 = v; slider_automate(slider12); ) :
-  i == 13 ? ( slider13 = v; slider_automate(slider13); ) : i == 14 ? ( slider14 = v; slider_automate(slider14); ) :
-  i == 15 ? ( slider15 = v; slider_automate(slider15); );
+  slider(i) = v; slider_automate(2 ^ (i - 1));
 );
 
 // ---------------------------------------------------------------- filtros
@@ -78,6 +80,58 @@ function svf(x, c, s) local(v1, v2, v3)
 );
 // pasa-altos Linkwitz-Riley de 4o orden (2 Butterworth de 2o orden): -6 dB en la frecuencia, 24 dB/oct
 function hp4(x, c, s) ( svf(x, c, s); svf(f_hp, c, s + 2); f_hp; );
+
+// ---- ancho por bandas (solo los lados, solo hilo de audio)
+// Tres escalones Butterworth de 4o orden en serie, uno por corte: cada uno pasa del ancho de una banda al de la siguiente.
+// Con las cuatro al 100 % no hay nada que calcular y los lados salen iguales. Una banda sola al 0 % queda en -40 dB (el piso);
+// las cuatro al 0 % dan cero exacto. (Separar en bandas por resta se midio y no sirve: una banda al 0 % casi no bajaba.)
+// bdT / bdV: 0-3 log del ancho de cada banda, 4 escala, 5-7 log de los cortes
+function bd_dest() local(i, g, mx, f, lim)
+(
+  mx = 0; i = 0;
+  loop(4,
+    g = slider16 ? slider(17 + i) / 100 : 1;
+    k_w > 0 ? g = min(g, max(3 / k_w, 1));                 // tope: ancho global x banda no pasa de 300 %
+    mx = max(mx, g); bdT[i] = log(max(g, 0.01)); i += 1;
+  );
+  bdT[4] = min(1, mx / 0.01);
+  f = 40; i = 0;
+  loop(3, f = min(max(slider(21 + i), f), srate * 0.4); bdT[5 + i] = log(f); f *= 1.5; i += 1; );
+  bd_q = 0;
+);
+function bd_coefs() local(i, j, y, g, k, c, a)
+(
+  i = 0;
+  loop(3,
+    y = exp((bdV[i] - bdV[i + 1]) * 0.25); g = tan($pi * exp(bdV[5 + i]) / srate) / sqrt(y); j = 0;
+    loop(2,
+      k = j ? 0.7653668647301796 : 1.8477590650225735; c = bdC + (i * 2 + j) * 5; a = 1 / (1 + g * (g + k));
+      c[0] = a; c[1] = g * a; c[2] = g * g * a; c[3] = k * (y - 1); c[4] = y * y - 1; j += 1;
+    );
+    i += 1;
+  );
+  bd_g = exp(bdV[3]) * bdV[4];
+);
+// cada 4 muestras: se acerca al destino en dos pasos de 15 ms (arranca y llega suave, sin clics). Al llegar deja de recalcular; si todo es 100 % se apaga
+function bd_tick(now) local(i, d, e, igual, uno)
+(
+  igual = uno = 1; i = 0;
+  loop(8,
+    d = bdT[i] - bdI[i]; e = bdI[i] - bdV[i];
+    now || abs(d) + abs(e) < 0.0002 ? bdV[i] = bdI[i] = bdT[i] : ( bdI[i] += d * bd_sm; bdV[i] += e * bd_sm; igual = 0; );
+    i < 4 && bdV[i] != 0 ? uno = 0; i += 1;
+  );
+  bdV[4] != 1 ? uno = 0;
+  uno ? ( bd_on = 0; bd_q = igual; ) : ( !bd_on ? ( memset(bdS, 0, 12); bd_on = 1; ); bd_coefs(); bd_q = igual; );
+);
+function bd_sec(x, c, s) local(v1, v2, v3)
+(
+  v3 = x - s[1]; v1 = c[0] * s[0] + c[1] * v3; v2 = s[1] + c[1] * s[0] + c[2] * v3;
+  s[0] = 2 * v1 - s[0]; s[1] = 2 * v2 - s[1];
+  x + c[3] * v1 + c[4] * v2;
+);
+function bd_run(x) local(i)
+( i = 0; loop(6, x = bd_sec(x, bdC + i * 5, bdS + i * 2); i += 1; ); x * bd_g; );
 
 // campana del centro (RBJ, igual que claude_center_carve): coeficientes por bloque
 function bq(x) instance(z1 z2) local(y)
@@ -106,15 +160,17 @@ function update_params()
   og_t = db2a(slider13);
   listen = slider14;
   ma = 1 - exp(-1 / (0.300 * srate));                    // medidores: 300 ms
+  bd_sm = 1 - exp(-4 / (0.015 * srate));
+  bd_dest();
 );
 
 wpos = 0; hp_x1 = hp_y1 = 0;
 env = 0; gcur = 0;
-update_params();
+update_params(); bd_on = 0; bd_ini = 1; bd_n = 0;
 og = og_t;
 
 // ---------------------------------------------------------------- presets
-NPRESETS = 21;
+NPRESETS = 24;
 function preset_name(n)
 (
   n == 1 ? "Nube baja - Rhodes (cadena completa)" :
@@ -137,14 +193,21 @@ function preset_name(n)
   n == 18 ? "Master: un poco mas ancho" :
   n == 19 ? "Master: mas angosto" :
   n == 20 ? "Todo mono" :
-  n == 21 ? "Por defecto" : "";
+  n == 21 ? "Por defecto" :
+  n == 22 ? "Master: agudos mas anchos (bandas)" :
+  n == 23 ? "Instrumental: medios abiertos (bandas)" :
+  n == 24 ? "Pad / synth: aire muy ancho (bandas)" : "";
 );
 // an(ancho, side sintetico, retardo, tono del side, graves en mono)
 function an(w, s, d, h, m) ( sset(1, w); sset(2, s); sset(3, d); sset(4, h); sset(5, m); );
 // hu(frecuencia, cantidad, Q, lados, modo)
 function hu(f, c, q, l, md) ( sset(6, f); sset(7, c); sset(8, q); sset(9, l); sset(10, md); );
+// ba(ancho de las 4 bandas, cortes)
+function ba(on, a, b, c, d, f1, f2, f3)
+( sset(16, on); sset(17, a); sset(18, b); sset(19, c); sset(20, d); sset(21, f1); sset(22, f2); sset(23, f3); );
 function load_preset(n)
 (
+  ba(0, 100, 100, 100, 100, 200, 1500, 6000);
   an(100, 0, 14, 250, 20); hu(1200, 0, 0.6, 0, 0);
   sset(11, -40); sset(12, 0); sset(13, 0); sset(14, 0);
   n == 1 ? ( an(160, 40, 14, 250, 20); hu(1200, -5, 0.6, 1.5, 1); sset(12, 12.8); ) :
@@ -166,7 +229,10 @@ function load_preset(n)
   n == 17 ? ( an(110, 0, 14, 250, 120); hu(1200, -6, 0.6, 1.5, 1); ) :
   n == 18 ? ( an(115, 0, 14, 250, 120); ) :
   n == 19 ? ( an(70, 0, 14, 250, 150); ) :
-  n == 20 ? ( an(0, 0, 14, 250, 20); );
+  n == 20 ? ( an(0, 0, 14, 250, 20); ) :
+  n == 22 ? ( ba(1, 50, 100, 110, 140, 150, 1500, 6000); ) :
+  n == 23 ? ( ba(1, 40, 100, 150, 120, 150, 1000, 5000); ) :
+  n == 24 ? ( ba(1, 30, 100, 130, 200, 200, 1500, 6000); );
   upd = 1;
 );
 
@@ -177,6 +243,7 @@ update_params();
 @block
 upd ? ( upd = 0; update_params(); );
 t = play_state ? play_position : 0;
+bd_ini ? ( bd_ini = 0; bd_tick(1); );                   // al empezar: directo a los valores, sin rampa
 pk_coefs(gcur);
 
 @sample
@@ -192,13 +259,17 @@ a_hp = hpc * (hp_y1 + a_d - hp_x1);
 hp_x1 = a_d; hp_y1 = a_hp;
 s += amt * a_hp;
 
-// 2) ancho (claude_width)
+// 2) ancho por bandas
+(bd_n -= 1) <= 0 ? ( bd_n = 4; bd_q ? 0 : bd_tick(0); );
+bd_on ? s = bd_run(s);
+
+// 3) ancho (claude_width)
 s *= k_w;
 
-// 3) graves en mono: los lados pierden lo de abajo (el centro no se toca, el mono queda igual)
+// 4) graves en mono: los lados pierden lo de abajo (el centro no se toca, el mono queda igual)
 mono_on ? s = hp4(s, cMono, stMono);
 
-// 4) hueco en el centro + lados (claude_center_carve)
+// 5) hueco en el centro + lados (claude_center_carve)
 t >= slider12 ? s *= sideg;
 vmode ? (
   a_v = (spl2 * spl2 + spl3 * spl3) * 0.5;
@@ -343,6 +414,39 @@ function ctl_set(id, n) ( ctl_info(id); n = clamp(n, 0, 1); ctl_setv(id, ci_l ? 
 function ctl_default(id) ( ctl_info(id); ctl_setv(id, ci_d); );
 function is_knob(id) ( (id >= 1 && id <= 9) || id == 11 || id == 13; );
 
+// ---------------------------------------------------------- bandas: puntos 120-123, cortes 130-132
+function bu_prep() local(i, g, mx, f)                    // copia para dibujar (el audio usa la suya)
+(
+  mx = 0; i = 0;
+  loop(4,
+    g = slider(17 + i) / 100; slider1 > 0 ? g = min(g, max(300 / slider1, 1)); bdU[8 + i] = g;
+    slider16 ? 0 : g = 1; mx = max(mx, g); bdU[i] = max(g, 0.01); i += 1;
+  );
+  bdU[4] = min(1, mx / 0.01); f = 40; i = 0;
+  loop(3, f = min(max(slider(21 + i), f), srate * 0.4); bdU[5 + i] = f; bdU[12 + i] = tan($pi * f / srate); f *= 1.5; i += 1; );
+  i = 0; loop(3, bdU[16 + i] = sqrt(sqrt(bdU[i] / bdU[i + 1])); bdU[12 + i] /= sqrt(bdU[16 + i]); i += 1; );
+  bu_on = bdU[0] != 1 || bdU[1] != 1 || bdU[2] != 1 || bdU[3] != 1;
+);
+function bu_mag(f) local(t, w, i, y, h)
+(
+  bu_on ? (
+    t = tan($pi * min(f, srate * 0.49) / srate); h = 1; i = 0;
+    loop(3,
+      w = t / bdU[12 + i]; w *= w; y = bdU[16 + i]; y *= y;
+      h *= ((y - w) * (y - w) + 3.414213562373095 * y * w) * ((y - w) * (y - w) + 0.585786437626905 * y * w)
+         / (((1 - w) * (1 - w) + 3.414213562373095 * w) * ((1 - w) * (1 - w) + 0.585786437626905 * w));
+      i += 1;
+    );
+    sqrt(h) * bdU[3] * bdU[4];
+  ) : 1;
+);
+function bu_set(i, v) ( sset(17 + i, clamp(floor(v + 0.5), 0, 300)); slider16 ? 0 : sset(16, 1); upd = 1; );
+function bu_corte(i, f)
+(
+  f = clamp(f, i ? slider(20 + i) * 1.5 : 40, i < 2 ? slider(22 + i) / 1.5 : 16000);
+  sset(21 + i, floor(f + 0.5)); slider16 ? 0 : sset(16, 1); upd = 1;
+);
+
 // ---------------------------------------------------------- ayudas
 function hint_for(id)
 (
@@ -364,8 +468,12 @@ function hint_for(id)
   id == 51 ? strcpy(#hint, "Escuchar en mono (L+R): asi suena en un parlante de celular o en un club mono. Debe sonar igual de fuerte.") :
   id == 52 ? strcpy(#hint, "Escuchar solo lados (S): lo que desaparece en mono. Revisa que no queden graves aqui.") :
   id == 100 ? strcpy(#hint, "Goniometro: vertical = centro, horizontal = lados. Mas redondo = mas ancho. Arrastra arriba/abajo = ancho | clic derecho = presets") :
-  id == 101 ? strcpy(#hint, "Frecuencias: turquesa = centro, naranjo = lados. Arrastra arriba/abajo = ancho | clic derecho = presets") :
+  id == 101 ? strcpy(#hint, "Frecuencias: turquesa = centro, naranjo = lados. Puntos 1-4 = ancho por banda. Arrastra el fondo = ancho de todo | clic derecho = presets") :
   id == 102 ? strcpy(#hint, "Correlacion de entrada y salida (+1 mono, 0 muy ancho, negativa = se pierde en mono) y lados/centro. Clic = reiniciar.") :
+  (id >= 120 && id <= 123) ? strcpy(#hint, "Ancho de esta banda: arrastra arriba = mas ancho, abajo = mas cerrado (abajo del todo = mono). Rueda = fino | doble clic = 100%.") :
+  (id >= 130 && id <= 132) ? strcpy(#hint, "Corte entre dos bandas: arrastra izquierda/derecha. El paso es suave (24 dB/oct). Doble clic = valor por defecto.") :
+  id == 60 ? strcpy(#hint, "Ancho por bandas: enciende o apaga los cuatro puntos sin perder sus valores, para comparar. El mono no cambia.") :
+  id == 61 ? strcpy(#hint, "Vuelve las cuatro bandas a 100% (los cortes quedan donde estan).") :
   id == 110 ? strcpy(#hint, "Hueco: arrastra = frecuencia (izq/der) y cantidad (arriba/abajo) | rueda = ancho (Q) | doble clic = sin hueco") :
   id == 111 ? strcpy(#hint, "Graves en mono: arrastra izquierda/derecha. Todo a la izquierda = apagado. Doble clic = 120 Hz / apagado.") :
   id == 112 ? strcpy(#hint, "Tono del side sintetico: arrastra izquierda/derecha. Doble clic = 250 Hz.") :
@@ -440,7 +548,14 @@ lb && !last_lb ? (
     dbl ? ctl_setv(5, slider5 > 20.5 ? 20 : 120) : ( drag = 1; drag_id = 111; );
   ) : hover_id == 112 ? (
     dbl ? ctl_default(4) : ( drag = 1; drag_id = 112; );
-  ) : hover_id == 102 ? ( cmin_in = cmin_out = 1; )
+  ) : (hover_id >= 120 && hover_id <= 123) ? (
+    _k = hover_id - 120;
+    dbl ? bu_set(_k, 100) : ( drag = 1; drag_id = hover_id; drag_my = my; drag_n = max(20 * log10(bdU[8 + _k] + 0.000001), CBOT); );
+  ) : (hover_id >= 130 && hover_id <= 132) ? (
+    dbl ? bu_corte(hover_id - 130, hover_id == 130 ? 200 : hover_id == 131 ? 1500 : 6000) : ( drag = 1; drag_id = hover_id; drag_my = mx - f2x(slider(hover_id - 109)); );
+  ) : hover_id == 60 ? ( sset(16, !slider16); upd = 1; )
+    : hover_id == 61 ? ( sset(17, 100); sset(18, 100); sset(19, 100); sset(20, 100); upd = 1; )
+    : hover_id == 102 ? ( cmin_in = cmin_out = 1; )
     : hover_id == 30 ? menu_presets()
     : (hover_id == 40 || hover_id == 41) ? ( sset(10, hover_id - 40); upd = 1; )
     : (hover_id >= 50 && hover_id <= 52) ? ( sset(14, hover_id - 50); upd = 1; );
@@ -452,7 +567,10 @@ lb && drag ? (
   (drag_id == 100 || drag_id == 101) ? ctl_set(1, drag_n + (drag_my - my) / (300 * SC) * _k) :
   drag_id == 110 ? ( ctl_setv(6, x2f(mx)); ctl_setv(7, min(y2c(my), 0)); ) :
   drag_id == 111 ? ( _f = x2f(mx); ctl_setv(5, _f < 25 ? 20 : _f); ) :
-  drag_id == 112 ? ctl_setv(4, x2f(mx));
+  drag_id == 112 ? ctl_setv(4, x2f(mx)) :
+  (drag_id >= 120 && drag_id <= 123) ? ( my != drag_my ? (
+    _v = drag_n + (drag_my - my) / (dh - 36 * SC) * (CTOP - CBOT) * _k; bu_set(drag_id - 120, _v < CBOT + 1 ? 0 : 100 * db2a(_v)); ); ) :
+  (drag_id >= 130 && drag_id <= 132) ? ( mx != last_x ? bu_corte(drag_id - 130, x2f(mx - drag_my)); );
 );
 !lb ? drag = 0;
 
@@ -462,6 +580,7 @@ mouse_wheel != 0 ? (
   _w = mouse_wheel / 120;
   is_knob(hover_id) ? ctl_set(hover_id, ctl_get(hover_id) + _w * (shift ? 0.002 : 0.012)) :
   hover_id == 110 ? ctl_set(8, ctl_get(8) + _w * (shift ? 0.004 : 0.02)) :
+  (hover_id >= 120 && hover_id <= 123) ? bu_set(hover_id - 120, slider(hover_id - 103) + _w * (shift ? 1 : 5)) :
   (hover_id == 100 || hover_id == 101) ? ctl_set(1, ctl_get(1) + _w * (shift ? 0.002 : 0.012));
   mouse_wheel = 0;
 );
@@ -576,14 +695,15 @@ loop(_n + 1,
   _pxx = _xx; _pym = _ym; _pys = _ys; _c += 1;
 );
 // curvas: centro (hueco) y lados (ancho, lados, graves en mono); side sintetico punteado
-_gl = slider1 / 100 * db2a(slider9);
+_gl = slider1 / 100 * db2a(slider9); bu_prep();
 _c = 0;
 loop(_n + 1,
   _xx = fx0 + _c * SC; _ff = x2f(_xx);
+  _bm = mono_mag(_ff) * bu_mag(_ff);
   _yt = c2y(20 * log10(pk_mag(_ff, slider7)));
   _ya = c2y(20 * log10(pk_mag(_ff, gcur)));
-  _yl = c2y(20 * log10(_gl * mono_mag(_ff) + 0.0000001));
-  _yn = c2y(20 * log10(slider2 / 100 * _gl * syn_mag(_ff) * mono_mag(_ff) + 0.0000001));
+  _yl = c2y(20 * log10(_gl * _bm + 0.0000001));
+  _yn = c2y(20 * log10(slider2 / 100 * _gl * syn_mag(_ff) * _bm + 0.0000001));
   _c > 0 ? (
     slider2 > 0 && (_c & 3) < 2 ? ( sid(0.6); gfx_line(_pxx, _pyn, _xx, _yn, 1); );
     sid(1); gfx_line(_pxx, _pyl, _xx, _yl, 1); gfx_line(_pxx, _pyl - 1, _xx, _yl - 1, 1);
@@ -593,6 +713,30 @@ loop(_n + 1,
   _pxx = _xx; _pyt = _yt; _pya = _ya; _pyl = _yl; _pyn = _yn; _c += 1;
 );
 hit_add(fx0, dy, fw, dh, 101);
+// bandas: cortes (linea punteada con su manija abajo) y un punto por banda sobre la curva de los lados
+_k = 0;
+loop(3,
+  _h0 = hover_id == 130 + _k || (drag && drag_id == 130 + _k); _xx = f2x(bdU[5 + _k]);
+  sid(_h0 ? 0.9 : slider16 ? 0.35 : 0.12);
+  _yy = dy + 20 * SC; while (_yy < dy + dh - 42 * SC) ( gfx_rect(_xx - SC * 0.5, _yy, SC, 3 * SC, 1); _yy += 8 * SC; );
+  sid(_h0 ? 1 : slider16 ? 0.75 : 0.3); gfx_rect(_xx - 3 * SC, dy + dh - 40 * SC, 6 * SC, 20 * SC, 1);
+  _h0 ? ( fnt(4); fmt_f(#a, bdU[5 + _k]); text_c(#a, _xx - 40 * SC, dy + dh - 54 * SC, 80 * SC, 12 * SC); );
+  hit_add(_xx - 8 * SC, dy + dh - 42 * SC, 16 * SC, 24 * SC, 130 + _k);
+  _k += 1;
+);
+_k = 0;
+loop(4,
+  _h0 = hover_id == 120 + _k || (drag && drag_id == 120 + _k);
+  _xx = f2x(sqrt((_k ? bdU[4 + _k] : FLO) * (_k < 3 ? bdU[5 + _k] : FHI)));
+  _yy = c2y(20 * log10(bdU[8 + _k] + 0.000001) + (_gl > 0.001 ? 20 * log10(_gl) : 0));
+  gfx_set(0.075, 0.082, 0.105, 1); gfx_circle(_xx, _yy, 11 * SC, 1, 1);
+  sid(slider16 || _h0 ? 1 : 0.45); gfx_circle(_xx, _yy, (_h0 ? 10 : 9) * SC, 1, 1);
+  fnt(5); gfx_set(0.07, 0.08, 0.10, 1); sprintf(#s, "%d", _k + 1); text_c(#s, _xx - 10 * SC, _yy - 8 * SC, 20 * SC, 16 * SC);
+  (slider16 || _h0) ? ( fnt(4); sid(1); slider(17 + _k) < 0.5 ? strcpy(#s, "MONO") : sprintf(#s, "%d %%", floor(bdU[8 + _k] * 100 + 0.5));
+    text_c(#s, _xx - 30 * SC, _yy + (_yy < dy + 48 * SC ? 12 : -24) * SC, 60 * SC, 12 * SC); );
+  hit_add(_xx - 12 * SC, _yy - 12 * SC, 24 * SC, 24 * SC, 120 + _k);
+  _k += 1;
+);
 // manijas: hueco, graves en mono, tono del side sintetico
 _h0 = hover_id == 110 || (drag && drag_id == 110);
 _hx = f2x(slider6); _hy = c2y(slider7);
@@ -661,6 +805,10 @@ _x = 432 * SC;
 fnt(2); gfx_set(0.55, 0.58, 0.65, 1); text_l("HUECO", _x, _y, _h); _x += 48 * SC;
 seg(40, _x, _y, 80 * SC, _h, "Siempre", slider10 == 0); _x += 84 * SC;
 seg(41, _x, _y, 110 * SC, _h, "Solo con voz", slider10 == 1);
+_x = 700 * SC;
+fnt(2); gfx_set(0.55, 0.58, 0.65, 1); text_l("BANDAS", _x, _y, _h); _x += 52 * SC;
+seg(60, _x, _y, 100 * SC, _h, slider16 ? "Encendidas" : "Apagadas", slider16); _x += 104 * SC;
+seg(61, _x, _y, 100 * SC, _h, "Todas a 100", 0);
 
 _ky = py + 92 * SC; _kr = 21 * SC; _kx = 46 * SC; _ks = 74 * SC;
 knob_side = 1;
