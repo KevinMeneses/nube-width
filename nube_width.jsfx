@@ -550,7 +550,7 @@ function hint_for(id)
   id == 102 ? strcpy(#hint, "Correlacion de entrada y salida (+1 mono, 0 muy ancho, negativa = se pierde en mono) y lados/centro. Clic = reiniciar.") :
   (id >= 120 && id <= 123) ? strcpy(#hint, "Ancho de esta banda: arrastra arriba = mas ancho, abajo = mas cerrado (abajo del todo = mono). Rueda = fino | doble clic = 100%.") :
   (id >= 130 && id <= 132) ? strcpy(#hint, "Corte entre dos bandas: arrastra izquierda/derecha. El paso es suave (24 dB/oct). Doble clic = valor por defecto.") :
-  id == 70 ? strcpy(#hint, "Limitador de ancho: si una banda se abre de mas, baja los lados solo ahi (en rojo). NO recupera lo que se pierde en mono.") :
+  id == 70 ? strcpy(#hint, "Limitador de ancho (otros lo llaman limitador de fase): si una banda se abre de mas, baja los lados solo ahi (en rojo). NO recupera lo que se pierde en mono.") :
   id == 71 ? strcpy(#hint, "Correlacion minima: mas a la derecha = mas estricto. 0 = solo frena lo exagerado; 0.3 = bastante cerrado. Doble clic = 0.") :
   id == 72 ? strcpy(#hint, "Correlacion de cada banda: linea blanca = sin limitador, barra = despues. Rojo = negativa: parte de eso se cancela en mono.") :
   id == 60 ? strcpy(#hint, "Ancho por bandas: enciende o apaga los cuatro puntos sin perder sus valores, para comparar. El mono no cambia.") :

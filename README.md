@@ -6,7 +6,7 @@ A free, mono-safe stereo width tool for [REAPER](https://www.reaper.fm), written
 
 ![Nube Width](docs/captura.png)
 
-Mid/Side width, **width per band** (four draggable points, 0–300 % each), a **width limiter** (new in 1.2: when a band gets too wide, it turns down the sides only there), a synthetic side that cancels in mono (Haas-style widener), mono bass below a frequency, a "vocal pocket" that
+Mid/Side width, **width per band** (four draggable points, 0–300 % each), a **width limiter** (new in 1.2, what others call a phase limiter: when a band gets too wide, it turns down the sides only there), a synthetic side that cancels in mono (Haas-style widener), mono bass below a frequency, a "vocal pocket" that
 dips only the center in the vocal range (always or keyed by the vocal on channels 3/4), goniometer, live mid/side spectrum,
 correlation and side/mid meters, mono / side-only listening and 25 presets. Every control only touches the side signal except
 the vocal pocket, so **the mono fold-down never changes** (verified sample by sample). ~0.5 % CPU, ~1.2 % with the bands on, ~1.5 % with the limiter working.
@@ -60,6 +60,8 @@ Arrastra un punto hacia arriba para ensanchar esa zona y hacia abajo para cerrar
 - Cerca de un corte entre dos bandas muy distintas también gira la fase de los lados, como en cualquier EQ.
 
 ### Limitador de ancho
+
+Es lo que otros plugins llaman "limitador de fase" (*phase limiter*): no gira la fase, baja los lados cuando la correlación cae de más.
 
 ![Limitador de ancho](docs/captura_limitador.png)
 
