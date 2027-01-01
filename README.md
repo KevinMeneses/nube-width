@@ -6,10 +6,10 @@ A free, mono-safe stereo width tool for [REAPER](https://www.reaper.fm), written
 
 ![Nube Width](docs/captura.png)
 
-Mid/Side width, a synthetic side that cancels in mono (Haas-style widener), mono bass below a frequency, a "vocal pocket" that
+Mid/Side width, **width per band** (four draggable points, 0–300 % each, new in 1.1), a synthetic side that cancels in mono (Haas-style widener), mono bass below a frequency, a "vocal pocket" that
 dips only the center in the vocal range (always or keyed by the vocal on channels 3/4), goniometer, live mid/side spectrum,
-correlation and side/mid meters, mono / side-only listening and 21 presets. Every control only touches the side signal except
-the vocal pocket, so **the mono fold-down never changes** (verified sample by sample). ~0.35 % CPU.
+correlation and side/mid meters, mono / side-only listening and 24 presets. Every control only touches the side signal except
+the vocal pocket, so **the mono fold-down never changes** (verified sample by sample). ~0.5 % CPU, ~1.2 % with the bands on.
 
 **Install** — with [ReaPack](https://reapack.com): *Extensions → ReaPack → Import repositories*, paste
 `https://github.com/KevinMeneses/nube-plugins/raw/main/index.xml`, then install **Nube Width**. Or copy `nube_width.jsfx`
@@ -35,15 +35,27 @@ Procesa en Mid/Side, en este orden (el mismo de la cadena del Rhodes):
 1. **Side sintético** (el widener): una copia del centro, retrasada (2–30 ms) y con pasa-altos, se suma a L y se resta en R.
    Abre sonidos mono. En mono (L+R) se cancela exacto.
 2. **Ancho**: sube o baja los lados reales (0 % = mono, 100 % = igual, hasta 300 %).
-3. **Graves en mono**: debajo de la frecuencia elegida los lados se van (Linkwitz-Riley de 24 dB/oct, −6 dB en la
+3. **Ancho por bandas** (1.1, apagado por defecto): cuatro puntos sobre el espectro, cada uno de 0 % (esa banda en mono) a 300 %.
+4. **Graves en mono**: debajo de la frecuencia elegida los lados se van (Linkwitz-Riley de 24 dB/oct, −6 dB en la
    frecuencia). Solo se filtran los lados: el centro y el mono no se tocan.
-4. **Hueco en el centro**: una campana que baja solo el centro en la zona de la voz (frecuencia, cantidad y ancho Q).
+5. **Hueco en el centro**: una campana que baja solo el centro en la zona de la voz (frecuencia, cantidad y ancho Q).
    Los lados quedan igual o se suben con **Lados**. Puede actuar **siempre** o **solo cuando hay voz** (la voz entra por
    los canales 3/4 de la pista, con umbral). Es lo único que cambia el mono, y lo cambia exactamente con esa campana.
 
 Además: **goniómetro**, **espectro en vivo** del centro (turquesa) y de los lados (naranjo) con las curvas encima,
 **correlación** de entrada y salida (con la mínima reciente), **lados/centro** en dB, cuánto baja el volumen **en mono**,
 y botones para **escuchar en mono** o **solo los lados**. Ayuda en el pie de la ventana para todo lo que tienes bajo el mouse.
+
+### Ancho por bandas
+
+Arrastra un punto hacia arriba para ensanchar esa zona y hacia abajo para cerrarla; las manijas naranjas de abajo mueven los cortes
+(200 Hz, 1.5 kHz y 6 kHz al empezar). Solo toca los lados, así que el mono queda igual con cualquier ajuste.
+
+- Con las cuatro bandas al 100 % no hace nada (salida = entrada). Los proyectos hechos con la 1.0 suenan igual.
+- Una banda sola al 0 % baja sus lados 40 dB en el centro de la banda; cerca del corte el paso es gradual (24 dB/oct).
+  Las cuatro al 0 % dan mono exacto.
+- Se multiplica con el ancho general, con un tope de 300 % en total por banda.
+- Cerca de un corte entre dos bandas muy distintas también gira la fase de los lados, como en cualquier EQ.
 
 ## Instalar
 
@@ -60,6 +72,9 @@ Crea un enlace en `~/Library/Application Support/REAPER/Effects/Nube Width/`. En
 |---|---|
 | Ancho | Perilla, o **arrastra arriba/abajo** en el goniómetro o en el panel de frecuencias (rueda también) |
 | Hueco | **Arrastra el punto**: izquierda/derecha = frecuencia, arriba/abajo = cantidad; **rueda = Q**; doble clic = sin hueco |
+| Ancho de una banda | **Arrastra el punto 1–4**: arriba = más ancho, abajo = más cerrado, al fondo = mono; rueda = fino; doble clic = 100 % |
+| Cortes entre bandas | Arrastra la manija naranja de abajo; doble clic = valor por defecto |
+| Comparar las bandas | Botón *Encendidas / Apagadas* (guarda los valores); *Todas a 100* las reinicia |
 | Graves en mono | **Arrastra la línea gris**; todo a la izquierda = apagado; doble clic = 120 Hz / apagado |
 | Tono del side sintético | Arrastra la línea naranja punteada |
 | Perillas | Arrastra arriba/abajo o rueda; **Shift** = fino; **doble clic** = valor por defecto |
@@ -88,6 +103,9 @@ Correlación: +1 = mono, ~0.5–0.8 = ancho normal de una mezcla, cerca de 0 = m
 | 12 | Activo desde (s) | 0–600 s | 0 |
 | 13 | Salida | ±12 dB | 0 |
 | 14 | Escuchar | Normal / Mono / Solo lados | Normal |
+| 16 | Ancho por bandas | Apagado / Encendido | Apagado |
+| 17–20 | Ancho de las bandas 1 a 4 | 0–300 % | 100 % |
+| 21–23 | Cortes entre bandas | 40–16000 Hz | 200, 1500 y 6000 Hz |
 
 Por defecto no hace nada (la salida es idéntica a la entrada, bit a bit). *Activo desde* existe para reproducir la mezcla
 de Nube baja: antes de ese tiempo el hueco y *Lados* no actúan (el ancho y el side sintético sí, como en el original).
@@ -117,14 +135,17 @@ de Nube baja: antes de ese tiempo el hueco y *Lados* no actúan (el ancho y el s
 | Master: más angosto | Ancho 70, graves mono 150 |
 | Todo mono | Ancho 0 |
 | Por defecto | Nada |
+| Master: agudos más anchos (bandas) | 50 / 100 / 110 / 140 %, cortes 150, 1500 y 6000 Hz |
+| Instrumental: medios abiertos (bandas) | 40 / 100 / 150 / 120 %, cortes 150, 1000 y 5000 Hz |
+| Pad / synth: aire muy ancho (bandas) | 30 / 100 / 130 / 200 % |
 
 ## Pruebas
 
 ```sh
-until mkdir /tmp/nube-reaper.lock 2>/dev/null; do sleep 5; done; NUBE_PY=~/Music/ClaudeBeats/.venv/bin/python tests/run.sh; rmdir /tmp/nube-reaper.lock
+NUBE_PY=~/Music/ClaudeBeats/.venv-ai/bin/python tests/run.sh      # y tests/bandas.sh, tests/bandas_ui.sh
 ```
 
-`tests/run.sh` renderiza ~50 casos en una pestaña temporal de REAPER y `tests/check.py` los compara con la teoría y con
+`tests/run.sh` renderiza ~50 casos en un REAPER aparte y `tests/check.py` los compara con la teoría y con
 los JSFX originales (necesita numpy, scipy y soundfile; las señales salen de la instrumental de Nube baja). Resultados:
 
 - **Igual a los originales**: widener, ancho, hueco, hueco con voz, la cadena completa del Rhodes y el preset
@@ -137,6 +158,10 @@ los JSFX originales (necesita numpy, scipy y soundfile; las señales salen de la
 - **Hueco**: el centro sigue la campana RBJ ±0.02 dB; los lados quedan planos ±0.000 dB.
 - **Presets** sobre la instrumental de Nube baja: el mono de salida es exactamente el mono de entrada pasado por la campana
   del hueco (error ≤ −119 dB). No hay filtrado de peine ni otro cambio de timbre en mono.
+
+- **Ancho por bandas** (`tests/bandas.sh`): los 21 presets y un caso con todo al máximo dan cero de diferencia contra la 1.0; 9 curvas
+  iguales al modelo en numpy (módulo y fase, error ≤ −145 dB); el mono no cambia (≤ −166 dB); sin clics al automatizar.
+  `tests/bandas_ui.sh` prueba los puntos, los cortes y los botones con un mouse simulado.
 
 Interfaz: `NUBE_PRESET=3 tests/reopen.sh` abre una demo (`NUBE_SHOT=archivo.png` captura solo la ventana del FX, sin traerla
 al frente). `tests/ui_test.py` prueba con el mouse (cliclick): trae REAPER al frente, así que no lo corras mientras usas la Mac.
